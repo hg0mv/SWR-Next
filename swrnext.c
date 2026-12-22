@@ -123,7 +123,7 @@ enum { T_MEASURE, T_ALL, T_STOP, T_SUMMARY, T_GRAPH, T_CALIB, T_CSV,
        T_CAL_DEF, T_CAL_SAVED, T_CAL_NEED, T_CAL_ORDER, T_CAL_NOPO,
        T_CAL_GOT, T_CAL_RESET, T_PAR, T_RAW, T_CAL_MEAS, T_PCERR,
        T_LIVE, T_BEST, T_POHIGH, T_HL_NOTBUILT, T_HL_MODEL, T_HL_OPEN, T_HL_NOSWR, T_CAL_HL, T_UNC,
-       T_TXLIMIT,
+       T_TXLIMIT, T_TXSTUCK,
        T_COUNT };
 
 static const char *txt[2][T_COUNT] = {
@@ -167,7 +167,8 @@ static const char *txt[2][T_COUNT] = {
     "Ez a rádió a Hamlibben nem támogatja az SWR olvasását.",
     "Hamlib módban a rádió már kalibrált SWR-t ad, itt nincs mit kalibrálni.",
     "halvány sáv = a rádió mérőjének felbontása",
-    "Az adás túllépte az időkorlátot – adás leállítva, mérés megszakítva." },
+    "Az adás túllépte az időkorlátot – adás leállítva, mérés megszakítva.",
+    "FIGYELEM: a rádió nem igazolta vissza az adás leállását. Kapcsold ki a rádiót!" },
   { "Measure", "All bands", "Stop", "Summary", "Graph", "Calibrate",
     "Save CSV", "Clear previous", "Magyar",
     "Ready. Pick a band, then Measure (space) or All bands (A).",
@@ -208,7 +209,8 @@ static const char *txt[2][T_COUNT] = {
     "This radio cannot read SWR through Hamlib.",
     "In Hamlib mode the radio gives calibrated SWR, nothing to calibrate here.",
     "shaded band = resolution of the radio's meter",
-    "TX time limit reached - TX stopped, sweep aborted." }
+    "TX time limit reached - TX stopped, sweep aborted.",
+    "WARNING: the radio did not confirm that TX is off. Switch the radio off!" }
 };
 #define T(i) txt[cfg.lang][i]
 
@@ -493,6 +495,7 @@ static int sim_get(const char *c, char *r, size_t n)
     else if (!strcmp(c, "MD0;")) snprintf(r, n, "MD0%c;", sim.md);
     else if (!strcmp(c, "PC;")) snprintf(r, n, "PC%03d;", sim.pc);
     else if (!strcmp(c, "AC;")) snprintf(r, n, "AC000;");
+    else if (!strcmp(c, "TX;")) snprintf(r, n, "TX%d;", sim.tx);
     else if (!strcmp(c, "OS0;")) snprintf(r, n, "OS00;");
     else if (!strcmp(c, "RM5;")) snprintf(r, n, "RM5%03d;", sim.tx && !edge ? 56 : (sim.tx ? 1 : 0));
     else if (!strcmp(c, "RM6;")) {
@@ -965,22 +968,50 @@ static int radio_enter_band(int b, long f)
     return nat_enter_band(b, f);
 }
 
+/* egy PTT parancs, visszaellenőrzés nélkül */
+static int radio_key(int on)
+{
+#ifdef USE_HAMLIB
+    if (using_hamlib())
+        return rig_set_ptt(rig, RIG_VFO_CURR, on ? RIG_PTT_ON : RIG_PTT_OFF) == RIG_OK ? 0 : -1;
+#endif
+    return cat_set(on ? "TX1;" : "TX0;");
+}
+
+/* 1 = a rádió szerint (vagy válasz híján feltehetően) nem ad */
+static int radio_is_rx(void)
+{
+#ifdef USE_HAMLIB
+    if (using_hamlib()) {
+        ptt_t p;                  /* ahol nem olvasható, nem tudjuk ellenőrizni */
+        return rig_get_ptt(rig, RIG_VFO_CURR, &p) != RIG_OK || p == RIG_PTT_OFF;
+    }
+#endif
+    char r[32];                   /* TX0 = vétel, TX1 = CAT adás, TX2 = rádió PTT */
+    return cat_get("TX;", r, sizeof r) == 0 && !strcmp(r, "TX0;");
+}
+
+/* Bekapcsolás: egy parancs. Kikapcsolás: addig ismétli, amíg a rádió
+ * vissza nem igazolja; ha nem sikerül, -1, és tx_on bekapcsolva marad. */
 static int radio_ptt(int on)
 {
-    int r;
-    /* a főciklustól független időkorlát (csak a saját soros portunkon) */
-    if (on && !cfg.demo && !using_hamlib()) plat_tx_guard(TX_WATCHDOG_MS);
-#ifdef USE_HAMLIB
-    if (using_hamlib()) r = rig_set_ptt(rig, RIG_VFO_CURR, on ? RIG_PTT_ON : RIG_PTT_OFF) == RIG_OK ? 0 : -1;
-    else
-#endif
-    r = cat_set(on ? "TX1;" : "TX0;");
-    if (on && r == 0) tx_on = 1;
-    if (!on) {
-        tx_on = 0;                /* kikapcsolásnál mindenképp */
-        plat_tx_guard(0);
+    if (on) {
+        /* a főciklustól független időkorlát (csak a saját soros portunkon) */
+        if (!cfg.demo && !using_hamlib()) plat_tx_guard(TX_WATCHDOG_MS);
+        int r = radio_key(1);
+        if (r == 0) tx_on = 1;
+        return r;
     }
-    return r;
+    for (int k = 0; k < 5; k++) {
+        radio_key(0);
+        if (radio_is_rx()) {
+            tx_on = 0;
+            plat_tx_guard(0);
+            return 0;
+        }
+        sleep_ms(50);
+    }
+    return -1;
 }
 
 /* Mérés: native -> raw (0-255), swr = -1;  Hamlib -> swr, raw = -1.
@@ -1024,7 +1055,8 @@ static void end_run(int aborted, const char *msg)
     st = S_IDLE;
     run_kind = RUN_NONE;
     sim.cal = 0;
-    if (msg) set_status(msg);
+    if (tx_on) set_status(T(T_TXSTUCK));    /* minden más üzenetnél fontosabb */
+    else if (msg) set_status(msg);
     else set_status(aborted ? T(T_ABORTED) : (was_multi ? T(T_ALLDONE) : T(T_DONE)));
     if (was_multi && !aborted) { view = V_SUMMARY; need_layout = 1; }
     need_redraw = 1;
@@ -1123,7 +1155,7 @@ static void step_run(void)
         int raw = -1, po = -1;
         double sw = -1;
         int ok = radio_read(run_kind == RUN_CAL ? 5 : 3, &raw, &sw, &po) == 0;
-        radio_ptt(0);
+        if (radio_ptt(0) < 0) { end_run(1, NULL); return; }
         if (!ok) { end_run(1, T(T_CATERR)); return; }
 
         /* biztonság: váratlanul nagy kimenő teljesítmény -> leállás */

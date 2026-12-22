@@ -96,10 +96,29 @@ static void test_stalled_main_loop(void)
     CHECK(st == S_IDLE, "stalled main loop: the sweep is stopped afterwards");
 }
 
+static void test_lost_tx0(void)
+{
+    reset();
+    radio_ptt(1);
+    rad->ignore_tx0 = 1;
+    radio_ptt(0);
+    usleep(100000);
+    CHECK(rad->tx == 0, "one lost TX0: it is repeated and the radio stops transmitting");
+
+    reset();
+    rad->ignore_tx0 = 1000000;
+    start_sweep(0);
+    finish_run();
+    CHECK(st == S_IDLE && cur[0].measured < 2, "radio stuck in TX: the sweep is stopped");
+    CHECK(tx_on && !strcmp(status, T(T_TXSTUCK)), "radio stuck in TX: TX lamp stays on and a warning is shown");
+    rad->ignore_tx0 = 0;
+}
+
 int main(void)
 {
     radio_start();
     test_stalled_main_loop();
+    test_lost_tx0();
     ser_close();
     wait(NULL);
     return failures != 0;
