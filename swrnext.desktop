@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=SWR Next
+Comment=SWR curve meter for the Yaesu FT-891
+Comment[hu]=SWR-görbe mérő Yaesu FT-891-hez
+Exec=swrnext
+Icon=swrnext
+Terminal=false
+Categories=HamRadio;Utility;

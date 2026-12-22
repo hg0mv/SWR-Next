@@ -1,0 +1,4 @@
+swrnext
+swrnext.exe
+*.o
+dist/
