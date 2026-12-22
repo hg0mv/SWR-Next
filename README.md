@@ -26,7 +26,7 @@ SWR Next steps across a band, sends a short low-power carrier at every point, re
 
 ### Windows
 
-1. Unzip `swrnext-0.5-beta-windows-x64.zip` anywhere.
+1. Unzip `swrnext-0.5.1-beta-windows-x64.zip` anywhere.
 2. Connect the FT-891 by USB. In **Device Manager → Ports (COM & LPT)** you will see two *Silicon Labs CP210x* ports. The **Enhanced COM Port** is the CAT port; note its number (for example `COM3`).
 3. Start `swrnext.exe` once and close it. This creates `%APPDATA%\swrnext\swrnext.conf`.
 4. Edit the config: set `port=COM3` (your number) and `baud=` to the radio's CAT RATE.
@@ -37,8 +37,8 @@ If Windows does not show the ports, install the Silicon Labs CP210x driver from 
 ### Linux
 
 ```
-tar xzf swrnext-0.5-beta-linux-x86_64.tar.gz
-cd swrnext-0.5-beta-linux-x86_64
+tar xzf swrnext-0.5.1-beta-linux-x86_64.tar.gz
+cd swrnext-0.5.1-beta-linux-x86_64
 ./swrnext --demo        # try it without a radio
 ./swrnext
 ```
@@ -68,7 +68,8 @@ Turn off any antenna tuner before you measure, otherwise you measure the tuner, 
 - The program transmits a short carrier on every point (default **5 W, FM**). Check that the frequency is clear first.
 - **In FM and AM mode the microphone is live.** Keep quiet during a sweep or unplug the microphone; CAT TX works without it.
 - The power is set *after* each band change and read back. If the radio does not confirm the power, the sweep stops.
-- One carrier lasts at most 2 seconds; then TX is switched off whatever happens.
+- One carrier lasts at most 2 seconds. With the built-in FT-891 CAT a separate timer switches TX off even while the window is stalled, and the program reads back that the radio stopped. If it cannot confirm that, it warns you: switch the radio off.
+- With Hamlib the time limit is checked by the main loop only.
 - If the output power suddenly jumps, the sweep stops.
 - At the end – and after Stop, closing the window or an error – the original frequency, mode, power, repeater shift and tuner state of every band that was touched are restored.
 
@@ -144,6 +145,14 @@ wine swrnext.exe
 ```
 make dist
 ```
+
+### Tests
+
+```
+make test
+```
+
+Runs the radio safety tests on Linux against a simulated FT-891; no radio or display is needed.
 
 This creates the Linux and Windows packages, the source package and `SHA256SUMS.txt` in `dist/`.
 

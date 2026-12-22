@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.1-beta – 2026-12-22
+
+- **Fix (Windows):** moving or resizing the window, or opening its menu, during a sweep could leave the radio transmitting
+- **Fix:** the program now reads back that TX is off, repeats `TX0;` if needed and warns if it cannot confirm it
+- **Fix:** saving or resetting the calibration in demo mode no longer changes the config file
+- **Fix:** with two `band=` lines on the same radio band the original power and mode are restored
+- Added `make test` (simulated FT-891)
+
 ## 0.5-beta – 2026-11-17
 
 First public beta.

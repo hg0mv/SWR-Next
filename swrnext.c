@@ -43,7 +43,7 @@
 #include <hamlib/rig.h>
 #endif
 
-#define VERSION   "0.5-beta"
+#define VERSION   "0.5.1-beta"
 #define MAXPTS    401
 #define MAXBANDS  20
 #define MAXCAL    32

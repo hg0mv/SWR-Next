@@ -1,5 +1,5 @@
 # SWR Next
-VERSION  = 0.5-beta
+VERSION  = 0.5.1-beta
 CC      ?= gcc
 CFLAGS  ?= -O2 -Wall -Wextra
 SRC      = swrnext.c
@@ -50,7 +50,7 @@ dist-src:
 	mkdir -p $(DIST)
 	tar czf $(DIST)/swrnext-$(VERSION)-src.tar.gz --transform 's,^,swrnext-$(VERSION)/,' \
 	    $(SRC) $(HDR) plat_x11.c plat_win32.c swrnext.rc swrnext.ico swrnext.png swrnext.desktop \
-	    Makefile $(DOCS) docs/screenshot-graph.png docs/screenshot-summary.png .gitignore
+	    Makefile $(DOCS) tests/test_radio.c docs/screenshot-graph.png docs/screenshot-summary.png .gitignore
 
 dist: dist-linux dist-windows dist-src
 	cd $(DIST) && sha256sum *.tar.gz *.zip > SHA256SUMS.txt
