@@ -123,7 +123,7 @@ enum { T_MEASURE, T_ALL, T_STOP, T_SUMMARY, T_GRAPH, T_CALIB, T_CSV,
        T_CAL_DEF, T_CAL_SAVED, T_CAL_NEED, T_CAL_ORDER, T_CAL_NOPO,
        T_CAL_GOT, T_CAL_RESET, T_PAR, T_RAW, T_CAL_MEAS, T_PCERR,
        T_LIVE, T_BEST, T_POHIGH, T_HL_NOTBUILT, T_HL_MODEL, T_HL_OPEN, T_HL_NOSWR, T_CAL_HL, T_UNC,
-       T_TXLIMIT, T_TXSTUCK,
+       T_TXLIMIT, T_TXSTUCK, T_CAL_DEMO,
        T_COUNT };
 
 static const char *txt[2][T_COUNT] = {
@@ -168,7 +168,8 @@ static const char *txt[2][T_COUNT] = {
     "Hamlib módban a rádió már kalibrált SWR-t ad, itt nincs mit kalibrálni.",
     "halvány sáv = a rádió mérőjének felbontása",
     "Az adás túllépte az időkorlátot – adás leállítva, mérés megszakítva.",
-    "FIGYELEM: a rádió nem igazolta vissza az adás leállását. Kapcsold ki a rádiót!" },
+    "FIGYELEM: a rádió nem igazolta vissza az adás leállását. Kapcsold ki a rádiót!",
+    "Demó mód: a konfigfájl nem változott." },
   { "Measure", "All bands", "Stop", "Summary", "Graph", "Calibrate",
     "Save CSV", "Clear previous", "Magyar",
     "Ready. Pick a band, then Measure (space) or All bands (A).",
@@ -210,7 +211,8 @@ static const char *txt[2][T_COUNT] = {
     "In Hamlib mode the radio gives calibrated SWR, nothing to calibrate here.",
     "shaded band = resolution of the radio's meter",
     "TX time limit reached - TX stopped, sweep aborted.",
-    "WARNING: the radio did not confirm that TX is off. Switch the radio off!" }
+    "WARNING: the radio did not confirm that TX is off. Switch the radio off!",
+    "Demo mode: the config file was not changed." }
 };
 #define T(i) txt[cfg.lang][i]
 
@@ -397,6 +399,7 @@ static void load_config(void)
 static int write_cal_to_config(const int *r, const double *s, int n)
 {
     char path[600], tmp[620];
+    if (cfg.demo) return 0;       /* a demó értékei kitaláltak: nem írjuk ki */
     config_path(path, sizeof path);
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
 
@@ -1249,7 +1252,7 @@ static void save_calibration(void)
     ncal = n;
     cal_is_user = 1;
     if (write_cal_to_config(r, s, n) < 0) set_status(T(T_SAVEFAIL));
-    else set_status(T(T_CAL_SAVED));
+    else set_status(T(cfg.demo ? T_CAL_DEMO : T_CAL_SAVED));
     need_redraw = 1;
 }
 
@@ -1257,7 +1260,7 @@ static void reset_calibration(void)
 {
     cal_defaults();
     write_cal_to_config(NULL, NULL, 0);
-    set_status(T(T_CAL_RESET));
+    set_status(T(cfg.demo ? T_CAL_DEMO : T_CAL_RESET));
 }
 
 /* ------------------------------------------------------------------ */

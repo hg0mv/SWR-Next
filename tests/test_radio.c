@@ -114,11 +114,44 @@ static void test_lost_tx0(void)
     rad->ignore_tx0 = 0;
 }
 
+static char *slurp(const char *path)
+{
+    static char buf[8192];
+    FILE *f = fopen(path, "r");
+    size_t n = f ? fread(buf, 1, sizeof buf - 1, f) : 0;
+    if (f) fclose(f);
+    buf[n] = 0;
+    return buf;
+}
+
+static void test_demo_keeps_calibration(void)
+{
+    reset();
+    char path[600];
+    config_path(path, sizeof path);
+    const char *mine = "cal=0,1.00\ncal=100,2.00\ncal=255,9.00\n";
+    FILE *f = fopen(path, "w");
+    fputs(mine, f);
+    fclose(f);
+
+    cfg.demo = 1; ncpts = 0;
+    start_cal(2);
+    finish_run();
+    save_calibration();
+    CHECK(!strcmp(slurp(path), mine), "demo mode: saving a calibration leaves the config alone");
+    reset_calibration();
+    CHECK(!strcmp(slurp(path), mine), "demo mode: restoring defaults leaves the config alone");
+}
+
 int main(void)
 {
+    /* a temporary HOME, so the tests never touch the real settings */
+    char home[] = "/tmp/swrnext-test-XXXXXX";
+    if (!mkdtemp(home) || setenv("HOME", home, 1)) { perror("mkdtemp"); return 2; }
     radio_start();
     test_stalled_main_loop();
     test_lost_tx0();
+    test_demo_keeps_calibration();
     ser_close();
     wait(NULL);
     return failures != 0;
