@@ -1,0 +1,106 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/*
+ * Radio safety tests (Linux): the real program and serial code talk to a
+ * simulated FT-891 on a pseudo terminal. No radio or display needed.
+ *   make test
+ */
+#define _GNU_SOURCE
+#define main app_main
+#include "../swrnext.c"
+#undef main
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/mman.h>
+#include <sys/wait.h>
+
+/* ---- simulated FT-891: mode and power are stored per band (by MHz) ---- */
+typedef struct {
+    long fa;
+    int  pc[60], tx, ignore_tx0;      /* ignore_tx0: how many TX0 to lose */
+    char md[60];
+} Radio;
+static Radio *rad;
+
+static void radio_cmd(int fd, const char *c)
+{
+    char r[32] = "";
+    int b = rad->fa / 1000000;
+    if      (!strcmp(c, "FA;"))  sprintf(r, "FA%09ld;", rad->fa);
+    else if (!strcmp(c, "PC;"))  sprintf(r, "PC%03d;", rad->pc[b]);
+    else if (!strcmp(c, "MD0;")) sprintf(r, "MD0%c;", rad->md[b]);
+    else if (!strcmp(c, "TX;"))  sprintf(r, "TX%d;", rad->tx);
+    else if (!strcmp(c, "AC;"))  strcpy(r, "AC000;");
+    else if (!strcmp(c, "OS0;")) strcpy(r, "OS00;");
+    else if (!strcmp(c, "RM5;")) strcpy(r, "RM5056;");
+    else if (!strcmp(c, "RM6;")) strcpy(r, "RM6052;");
+    else if (!strncmp(c, "FA", 2))  rad->fa = atol(c + 2);
+    else if (!strncmp(c, "PC", 2))  rad->pc[b] = atoi(c + 2);
+    else if (!strncmp(c, "MD0", 3)) rad->md[b] = c[3];
+    else if (!strcmp(c, "TX1;")) rad->tx = 1;
+    else if (!strcmp(c, "TX0;")) { if (rad->ignore_tx0 > 0) rad->ignore_tx0--; else rad->tx = 0; }
+    if (r[0] && write(fd, r, strlen(r)) < 0) _exit(1);
+}
+
+static void radio_start(void)
+{
+    rad = mmap(NULL, sizeof *rad, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    int fd = posix_openpt(O_RDWR | O_NOCTTY);
+    if (fd < 0 || grantpt(fd) || unlockpt(fd)) { perror("pty"); exit(2); }
+    snprintf(cfg.port, sizeof cfg.port, "%s", ptsname(fd));
+    char err[100];
+    if (ser_open(cfg.port, 38400, err, sizeof err) < 0) { fprintf(stderr, "%s\n", err); exit(2); }
+    if (fork() == 0) {
+        char c, line[64]; size_t n = 0;
+        ser_close();
+        while (read(fd, &c, 1) == 1) {
+            if (n < sizeof line - 1) line[n++] = c;
+            if (c == ';') { line[n] = 0; radio_cmd(fd, line); n = 0; }
+        }
+        _exit(0);
+    }
+}
+
+/* ---- helpers ---- */
+static int failures;
+#define CHECK(cond, what) do { \
+    printf("%s  %s\n", (cond) ? "ok  " : "FAIL", what); if (!(cond)) failures++; } while (0)
+
+static void reset(void)
+{
+    memset(rad, 0, sizeof *rad);
+    for (int i = 0; i < 60; i++) { rad->pc[i] = 100; rad->md[i] = '2'; }
+    rad->fa = 14100000;
+    cfg.points = 2; cfg.demo = 0; cfg.lang = 1;
+    st = S_IDLE; tx_on = 0;
+    cal_defaults();
+    nbands = 1; bands[0] = (Band){ "40", 7000000, 7200000 }; cur_band = 0;
+}
+
+/* wait without running the main loop: what a dragged window does on Windows */
+static void stall(int ms) { long end = now_ms() + ms; while (now_ms() < end) usleep(5000); }
+
+static void finish_run(void)
+{
+    for (long end = now_ms() + 20000; st != S_IDLE && now_ms() < end; ) { step_run(); usleep(2000); }
+}
+
+/* ---- tests ---- */
+static void test_stalled_main_loop(void)
+{
+    reset();
+    start_sweep(0);
+    for (int i = 0; i < 1000 && !tx_on; i++) { step_run(); usleep(2000); }
+    stall(TX_WATCHDOG_MS + 600);
+    CHECK(rad->tx == 0, "stalled main loop: TX is switched off within the time limit");
+    step_run();
+    CHECK(st == S_IDLE, "stalled main loop: the sweep is stopped afterwards");
+}
+
+int main(void)
+{
+    radio_start();
+    test_stalled_main_loop();
+    ser_close();
+    wait(NULL);
+    return failures != 0;
+}

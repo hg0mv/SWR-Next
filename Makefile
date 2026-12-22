@@ -55,10 +55,17 @@ dist-src:
 dist: dist-linux dist-windows dist-src
 	cd $(DIST) && sha256sum *.tar.gz *.zip > SHA256SUMS.txt
 
+# ---- tesztek (Linux, rádió és kijelző nélkül) -------------------------
+tests/test_radio: tests/test_radio.c $(SRC) plat_x11.c $(HDR)
+	$(CC) $(CFLAGS) -Wno-unused-function -I. -o $@ tests/test_radio.c plat_x11.c $(LIBS)
+
+test: tests/test_radio
+	./tests/test_radio
+
 demo: swrnext
 	./swrnext --demo
 
 clean:
-	rm -rf swrnext swrnext.exe swrnext_res.o $(DIST)
+	rm -rf swrnext swrnext.exe swrnext_res.o tests/test_radio $(DIST)
 
-.PHONY: windows dist dist-linux dist-windows dist-src demo clean
+.PHONY: windows test dist dist-linux dist-windows dist-src demo clean

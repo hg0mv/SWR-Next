@@ -2,3 +2,4 @@ swrnext
 swrnext.exe
 *.o
 dist/
+tests/test_radio

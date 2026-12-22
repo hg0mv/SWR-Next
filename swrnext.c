@@ -123,6 +123,7 @@ enum { T_MEASURE, T_ALL, T_STOP, T_SUMMARY, T_GRAPH, T_CALIB, T_CSV,
        T_CAL_DEF, T_CAL_SAVED, T_CAL_NEED, T_CAL_ORDER, T_CAL_NOPO,
        T_CAL_GOT, T_CAL_RESET, T_PAR, T_RAW, T_CAL_MEAS, T_PCERR,
        T_LIVE, T_BEST, T_POHIGH, T_HL_NOTBUILT, T_HL_MODEL, T_HL_OPEN, T_HL_NOSWR, T_CAL_HL, T_UNC,
+       T_TXLIMIT,
        T_COUNT };
 
 static const char *txt[2][T_COUNT] = {
@@ -165,7 +166,8 @@ static const char *txt[2][T_COUNT] = {
     "Hamlib: nem nyitható meg a rádió",
     "Ez a rádió a Hamlibben nem támogatja az SWR olvasását.",
     "Hamlib módban a rádió már kalibrált SWR-t ad, itt nincs mit kalibrálni.",
-    "halvány sáv = a rádió mérőjének felbontása" },
+    "halvány sáv = a rádió mérőjének felbontása",
+    "Az adás túllépte az időkorlátot – adás leállítva, mérés megszakítva." },
   { "Measure", "All bands", "Stop", "Summary", "Graph", "Calibrate",
     "Save CSV", "Clear previous", "Magyar",
     "Ready. Pick a band, then Measure (space) or All bands (A).",
@@ -205,7 +207,8 @@ static const char *txt[2][T_COUNT] = {
     "Hamlib: cannot open the radio",
     "This radio cannot read SWR through Hamlib.",
     "In Hamlib mode the radio gives calibrated SWR, nothing to calibrate here.",
-    "shaded band = resolution of the radio's meter" }
+    "shaded band = resolution of the radio's meter",
+    "TX time limit reached - TX stopped, sweep aborted." }
 };
 #define T(i) txt[cfg.lang][i]
 
@@ -965,13 +968,18 @@ static int radio_enter_band(int b, long f)
 static int radio_ptt(int on)
 {
     int r;
+    /* a főciklustól független időkorlát (csak a saját soros portunkon) */
+    if (on && !cfg.demo && !using_hamlib()) plat_tx_guard(TX_WATCHDOG_MS);
 #ifdef USE_HAMLIB
     if (using_hamlib()) r = rig_set_ptt(rig, RIG_VFO_CURR, on ? RIG_PTT_ON : RIG_PTT_OFF) == RIG_OK ? 0 : -1;
     else
 #endif
     r = cat_set(on ? "TX1;" : "TX0;");
     if (on && r == 0) tx_on = 1;
-    if (!on) tx_on = 0;           /* kikapcsolásnál mindenképp */
+    if (!on) {
+        tx_on = 0;                /* kikapcsolásnál mindenképp */
+        plat_tx_guard(0);
+    }
     return r;
 }
 
@@ -1086,9 +1094,10 @@ static void step_run(void)
     if (st == S_IDLE) return;
     long t = now_ms();
 
-    if (tx_on && t - t_txstart > TX_WATCHDOG_MS) {     /* biztonsági időkorlát */
+    /* biztonsági időkorlát */
+    if (tx_on && (plat_tx_guard_fired() || t - t_txstart > TX_WATCHDOG_MS)) {
         radio_ptt(0);
-        end_run(1, T(T_CATERR));
+        end_run(1, T(T_TXLIMIT));
         return;
     }
     if (t < t_next) return;

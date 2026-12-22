@@ -168,6 +168,33 @@ void ser_write_emergency(const char *s)
     }
 }
 
+/* The timer runs on a thread pool thread, so it also works while the main
+ * thread sits in the modal loop of a window move, resize or menu. */
+static HANDLE guard_timer;
+static volatile LONG guard_fired;
+
+static VOID CALLBACK on_guard(PVOID arg, BOOLEAN timed_out)
+{
+    (void)arg; (void)timed_out;
+    ser_write_emergency("TX0;");
+    InterlockedExchange(&guard_fired, 1);
+}
+
+void plat_tx_guard(int ms)
+{
+    if (guard_timer) {
+        /* INVALID_HANDLE_VALUE: wait for a running callback to finish */
+        DeleteTimerQueueTimer(NULL, guard_timer, INVALID_HANDLE_VALUE);
+        guard_timer = NULL;
+    }
+    if (ms > 0) {
+        InterlockedExchange(&guard_fired, 0);
+        CreateTimerQueueTimer(&guard_timer, NULL, on_guard, NULL, (DWORD)ms, 0, WT_EXECUTEDEFAULT);
+    }
+}
+
+int plat_tx_guard_fired(void) { return guard_fired != 0; }
+
 /* ================================================================== */
 /* drawing (GDI into a memory bitmap)                                 */
 /* ================================================================== */

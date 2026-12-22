@@ -38,6 +38,13 @@ int  ser_read_resp(char *buf, size_t n, int timeout_ms);   /* reads up to ';' */
 void ser_flush_input(void);
 void ser_write_emergency(const char *s);   /* best effort, safe from signal handlers */
 
+/* ---- TX guard ----
+ * Independent of the main loop, which may stall (on Windows while the window
+ * is being moved or a menu is open). If still armed after ms milliseconds,
+ * "TX0;" is written to the serial port. */
+void plat_tx_guard(int ms);             /* > 0: (re)arm, 0: disarm */
+int  plat_tx_guard_fired(void);         /* reset by the next arm */
+
 /* ---- drawing (all coordinates in window pixels, y grows downward) ---- */
 enum { FONT_NORMAL = 0, FONT_BOLD = 1 };
 

@@ -16,8 +16,10 @@
 #include <unistd.h>
 #include <termios.h>
 #include <time.h>
+#include <signal.h>
 #include <sys/select.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 
 /* ================================================================== */
 /* time, files                                                        */
@@ -32,7 +34,11 @@ long plat_now_ms(void)
     return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
 }
 
-void plat_sleep_ms(int ms) { usleep((useconds_t)ms * 1000); }
+void plat_sleep_ms(int ms)
+{
+    struct timespec ts = { ms / 1000, (ms % 1000) * 1000000L };
+    while (nanosleep(&ts, &ts) < 0 && errno == EINTR) { }
+}
 
 void plat_config_dir(char *buf, size_t n)
 {
@@ -139,6 +145,33 @@ void ser_write_emergency(const char *s)
 {
     if (ser_fd >= 0) { ssize_t r = write(ser_fd, s, strlen(s)); (void)r; }
 }
+
+static volatile sig_atomic_t guard_fired;
+
+static void on_guard(int sig)
+{
+    (void)sig;
+    int e = errno;
+    ser_write_emergency("TX0;");
+    guard_fired = 1;
+    errno = e;
+}
+
+void plat_tx_guard(int ms)
+{
+    struct itimerval it = { { 0, 0 }, { ms / 1000, (ms % 1000) * 1000 } };
+    if (ms > 0) {
+        struct sigaction sa;
+        memset(&sa, 0, sizeof sa);
+        sa.sa_handler = on_guard;
+        sa.sa_flags = SA_RESTART;
+        sigaction(SIGALRM, &sa, NULL);
+        guard_fired = 0;
+    }
+    setitimer(ITIMER_REAL, &it, NULL);
+}
+
+int plat_tx_guard_fired(void) { return guard_fired; }
 
 /* ================================================================== */
 /* drawing                                                             */
