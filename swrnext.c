@@ -780,7 +780,9 @@ static void nat_restore(void)
 {
     if (!saved.ok) return;
     char c[32];
-    for (int b = 0; b < MAXBANDS; b++) {
+    /* fordított sorrendben: ha két band= sor ugyanarra a rádiósávra esik,
+     * az elsőként mentett (eredeti) beállítás íródik vissza utoljára */
+    for (int b = MAXBANDS - 1; b >= 0; b--) {
         if (!bsave[b].have) continue;
         nat_set_freq(bsave[b].f);
         sleep_ms(80);
@@ -914,7 +916,9 @@ static void hl_restore(void)
 {
     if (!hsaved.ok) return;
     value_t v;
-    for (int b = 0; b < MAXBANDS; b++) {
+    /* fordított sorrendben: ha két band= sor ugyanarra a rádiósávra esik,
+     * az elsőként mentett (eredeti) beállítás íródik vissza utoljára */
+    for (int b = MAXBANDS - 1; b >= 0; b--) {
         if (!hbsave[b].have) continue;
         rig_set_freq(rig, RIG_VFO_CURR, hbsave[b].f);
         sleep_ms(80);

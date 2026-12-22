@@ -143,6 +143,18 @@ static void test_demo_keeps_calibration(void)
     CHECK(!strcmp(slurp(path), mine), "demo mode: restoring defaults leaves the config alone");
 }
 
+static void test_two_segments_restore(void)
+{
+    reset();
+    nbands = 2;                        /* two band= lines on 40 m */
+    bands[0] = (Band){ "40cw", 7000000, 7040000 };
+    bands[1] = (Band){ "40ph", 7060000, 7200000 };
+    start_sweep(1);
+    finish_run();
+    usleep(100000);
+    CHECK(rad->pc[7] == 100 && rad->md[7] == '2', "two segments of one band: its power and mode are restored");
+}
+
 int main(void)
 {
     /* a temporary HOME, so the tests never touch the real settings */
@@ -152,6 +164,7 @@ int main(void)
     test_stalled_main_loop();
     test_lost_tx0();
     test_demo_keeps_calibration();
+    test_two_segments_restore();
     ser_close();
     wait(NULL);
     return failures != 0;
